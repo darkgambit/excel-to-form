@@ -1,0 +1,235 @@
+//standard module
+//create Go to Formulas → Name Manager → NewName: FormArea //Scope: choose the specific sheet (so each sheet can have its own FormArea)
+
+Option Explicit
+
+Public Sub FitAndCenterForm(Optional ByVal ws As Worksheet)
+    On Error GoTo SafeExit
+    Application.ScreenUpdating = False
+    
+    If ws Is Nothing Then Set ws = ActiveSheet
+    
+    'If the sheet doesn't have FormArea, exit silently
+    Dim formRng As Range
+    On Error Resume Next
+    Set formRng = ws.Range("FormArea")
+    On Error GoTo 0
+    If formRng Is Nothing Then GoTo SafeExit
+    
+    ws.Activate
+    
+    'Keep a consistent view (headings behave predictably in Normal View)
+    ActiveWindow.View = xlNormalView
+    
+    'Set a baseline zoom for accurate width/height measurements
+    ActiveWindow.Zoom = 100
+    
+    'Compute zoom so the FormArea fits the visible window
+    Dim winW As Double, winH As Double
+    Dim rngW As Double, rngH As Double
+    Dim z As Long
+    
+    winW = ActiveWindow.UsableWidth
+    winH = ActiveWindow.UsableHeight
+    rngW = formRng.Width
+    rngH = formRng.Height
+    
+    If rngW <= 0 Or rngH <= 0 Then GoTo SafeExit
+    
+    z = Int(100# * WorksheetFunction.Min(winW / rngW, winH / rngH))
+    
+    'Clamp zoom (Excel allows roughly 10% to 400%)
+    If z < 10 Then z = 10
+    If z > 400 Then z = 400
+    
+    ActiveWindow.Zoom = z
+    
+    'Scroll to roughly center the form range in the window
+    'VisibleRange depends on current scroll, so do it after zoom
+    Dim visCols As Long, visRows As Long
+    visCols = ActiveWindow.VisibleRange.Columns.Count
+    visRows = ActiveWindow.VisibleRange.Rows.Count
+    
+    Dim targetScrollCol As Long, targetScrollRow As Long
+    targetScrollCol = formRng.Column - (visCols - formRng.Columns.Count) \ 2
+    targetScrollRow = formRng.Row - (visRows - formRng.Rows.Count) \ 2
+    
+    If targetScrollCol < 1 Then targetScrollCol = 1
+    If targetScrollRow < 1 Then targetScrollRow = 1
+    
+    ActiveWindow.ScrollColumn = targetScrollCol
+    ActiveWindow.ScrollRow = targetScrollRow
+
+SafeExit:
+    Application.ScreenUpdating = True
+End Sub
+
+
+
+//this workbook module
+
+Option Explicit
+
+'========================
+' Save previous Excel UI state (so we can restore when workbook closes)
+'========================
+Private mFullScreen As Boolean
+Private mFormulaBar As Boolean
+Private mStatusBar As Boolean
+
+'========================
+' EVENTS
+'========================
+Private Sub Workbook_Open()
+    SaveAppState
+    ApplyFormLook_AllWindows
+    FitAndCenterActiveSheetForm
+End Sub
+
+Private Sub Workbook_SheetActivate(ByVal Sh As Object)
+    ApplyFormLook_AllWindows
+    FitAndCenterActiveSheetForm
+End Sub
+
+Private Sub Workbook_WindowActivate(ByVal Wn As Window)
+    ApplyFormLook_AllWindows
+    FitAndCenterActiveSheetForm
+End Sub
+
+Private Sub Workbook_BeforeClose(Cancel As Boolean)
+    'Do NOT force close; allow user to save or not save normally
+    RestoreAppState
+End Sub
+
+
+'========================
+' UI LOOK (no headings, tabs, scrollbars, etc.)
+'========================
+Private Sub ApplyFormLook_AllWindows()
+    Dim w As Window
+    On Error Resume Next
+
+    'Application-level (affects this Excel instance while workbook is open)
+    Application.DisplayFormulaBar = False
+    Application.DisplayStatusBar = False
+    Application.DisplayFullScreen = True
+    Application.WindowState = xlMaximized
+
+    'Minimize ribbon (Excel can't fully hide it via standard VBA)
+    Application.CommandBars.ExecuteMso "MinimizeRibbon"
+
+    'Window-level (apply to every window of THIS workbook)
+    For Each w In ThisWorkbook.Windows
+        With w
+            .View = xlNormalView
+            .DisplayGridlines = False
+            .DisplayHeadings = False
+            .DisplayWorkbookTabs = False
+            .DisplayHorizontalScrollBar = False
+            .DisplayVerticalScrollBar = False
+        End With
+    Next w
+
+    On Error GoTo 0
+End Sub
+
+
+'========================
+' FIT + CENTER the form area on the active sheet
+'========================
+Private Sub FitAndCenterActiveSheetForm()
+    On Error GoTo SafeExit
+    Application.ScreenUpdating = False
+
+    Dim ws As Worksheet
+    Set ws = ActiveSheet
+
+    'Try to get the named range "FormArea" on this sheet
+    Dim formRng As Range
+    Set formRng = Nothing
+
+    On Error Resume Next
+    Set formRng = ws.Range("FormArea")   'Works best when FormArea is sheet-scoped
+    On Error GoTo 0
+
+    'If no FormArea defined on this sheet, stop here (but keep the UI look applied)
+    If formRng Is Nothing Then GoTo SafeExit
+
+    'Make sure view is consistent
+    ActiveWindow.View = xlNormalView
+
+    'Baseline zoom so width/height are measured correctly
+    ActiveWindow.Zoom = 100
+
+    'Compute zoom to fit BOTH width and height of FormArea into the visible window
+    Dim winW As Double, winH As Double
+    Dim rngW As Double, rngH As Double
+    Dim z As Long
+
+    winW = ActiveWindow.UsableWidth
+    winH = ActiveWindow.UsableHeight
+    rngW = formRng.Width
+    rngH = formRng.Height
+
+    If rngW <= 0 Or rngH <= 0 Then GoTo SafeExit
+
+    z = Int(100# * WorksheetFunction.Min(winW / rngW, winH / rngH))
+
+    'Clamp zoom (Excel supports ~10% to 400%)
+    If z < 10 Then z = 10
+    If z > 400 Then z = 400
+
+    ActiveWindow.Zoom = z
+
+    'After zoom, scroll to center the FormArea in the window
+    Dim visCols As Long, visRows As Long
+    visCols = ActiveWindow.VisibleRange.Columns.Count
+    visRows = ActiveWindow.VisibleRange.Rows.Count
+
+    Dim targetScrollCol As Long, targetScrollRow As Long
+    targetScrollCol = formRng.Column - (visCols - formRng.Columns.Count) \ 2
+    targetScrollRow = formRng.Row - (visRows - formRng.Rows.Count) \ 2
+
+    If targetScrollCol < 1 Then targetScrollCol = 1
+    If targetScrollRow < 1 Then targetScrollRow = 1
+
+    ActiveWindow.ScrollColumn = targetScrollCol
+    ActiveWindow.ScrollRow = targetScrollRow
+
+SafeExit:
+    Application.ScreenUpdating = True
+End Sub
+
+
+'========================
+' STATE SAVE/RESTORE
+'========================
+Private Sub SaveAppState()
+    mFullScreen = Application.DisplayFullScreen
+    mFormulaBar = Application.DisplayFormulaBar
+    mStatusBar = Application.DisplayStatusBar
+End Sub
+
+Private Sub RestoreAppState()
+    On Error Resume Next
+    Application.DisplayFullScreen = mFullScreen
+    Application.DisplayFormulaBar = mFormulaBar
+    Application.DisplayStatusBar = mStatusBar
+    On Error GoTo 0
+End Sub
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
