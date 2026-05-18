@@ -1,0 +1,126 @@
+Option Explicit
+
+Private Const FORM_SHEET As String = "Form"
+Private Const DATA_SHEET As String = "data"
+Private Const TABLE_NAME As String = "faculty"
+
+Public Sub SaveFaculty()
+    Dim wsF As Worksheet, wsD As Worksheet
+    Dim lo As ListObject
+    Dim newRow As ListRow
+    Dim missing As String
+    Dim statusVal As String, remarksVal As String
+    Dim courseVal As Variant
+    
+    On Error GoTo ErrHandler
+    
+    Set wsF = ThisWorkbook.Worksheets(FORM_SHEET)
+    Set wsD = ThisWorkbook.Worksheets(DATA_SHEET)
+    Set lo = wsD.ListObjects(TABLE_NAME)
+    
+    statusVal = UCase$(Trim$(CStr(wsF.Range("H25").Value)))
+    remarksVal = Trim$(CStr(wsF.Range("K25").Value))
+    
+    'K21 is formula (VLOOKUP) - not user input, but we still save its value
+    courseVal = wsF.Range("K21").Value
+    
+    '--- Validate required fields (except Remarks; and K21 not a manual input) ---
+    missing = ""
+    If Trim$(CStr(wsF.Range("H17").Value)) = "" Then missing = missing & vbCrLf & "School Year"
+    If Trim$(CStr(wsF.Range("K17").Value)) = "" Then missing = missing & vbCrLf & "Semester"
+    If Trim$(CStr(wsF.Range("H14").Value)) = "" Then missing = missing & vbCrLf & "Date"
+    If Trim$(CStr(wsF.Range("K23").Value)) = "" Then missing = missing & vbCrLf & "Time"
+    If Trim$(CStr(wsF.Range("H19").Value)) = "" Then missing = missing & vbCrLf & "Faculty"
+    If Trim$(CStr(wsF.Range("K19").Value)) = "" Then missing = missing & vbCrLf & "Room"
+    If Trim$(CStr(wsF.Range("H21").Value)) = "" Then missing = missing & vbCrLf & "Code"
+    If Trim$(CStr(wsF.Range("H23").Value)) = "" Then missing = missing & vbCrLf & "Section"
+    If statusVal = "" Then missing = missing & vbCrLf & "Status"
+    
+    '--- Validate Status allowed values ---
+    If statusVal <> "" Then
+        If statusVal <> "PRESENT" And statusVal <> "ABSENT" Then
+            MsgBox "Status must be either PRESENT or ABSENT." & vbCrLf & _
+                   "Please correct cell H25.", vbExclamation, "Invalid Status"
+            Exit Sub
+        End If
+    End If
+    
+    '--- Conditional: Remarks required if ABSENT ---
+    If statusVal = "ABSENT" And remarksVal = "" Then
+        missing = missing & vbCrLf & "Remarks is required when Status is ABSENT"
+    End If
+    
+    '--- Optional but recommended: ensure the VLOOKUP result in K21 is valid ---
+    If IsError(courseVal) Or Trim$(CStr(courseVal)) = "" Then
+        missing = missing & vbCrLf & "Course is blank/invalid"
+    End If
+    
+    If missing <> "" Then
+        MsgBox "Please complete/correct the following:" & vbCrLf & missing, _
+               vbExclamation, "Missing / Invalid Information"
+        Exit Sub
+    End If
+    
+    '--- Add new row to table (keeps formulas in A:B intact) ---
+    Set newRow = lo.ListRows.Add
+    
+    'Table spans A:M, so:
+    'C=3 D=4 E=5 F=6 G=7 H=8 I=9 J=10 K=11 L=12 M=13
+    With newRow.Range
+        .Cells(1, 3).Value = wsF.Range("H17").Value  'C School Year
+        .Cells(1, 4).Value = wsF.Range("K17").Value  'D Semester
+        .Cells(1, 5).Value = wsF.Range("H14").Value  'E Date
+        .Cells(1, 6).Value = wsF.Range("H19").Value  'F Faculty
+        .Cells(1, 7).Value = wsF.Range("H21").Value  'G Code
+        .Cells(1, 8).Value = courseVal               'H Course (from formula K21)
+        .Cells(1, 9).Value = wsF.Range("H23").Value  'I Section
+        .Cells(1, 10).Value = wsF.Range("K19").Value 'J Room
+        .Cells(1, 11).Value = wsF.Range("K23").Value 'K Time
+        .Cells(1, 12).Value = statusVal              'L Status
+        .Cells(1, 13).Value = wsF.Range("K25").Value 'M Remarks
+    End With
+    
+    MsgBox "Record saved successfully.", vbInformation, "Saved"
+    
+    ClearFaculty
+    Exit Sub
+
+ErrHandler:
+    MsgBox "Error while saving:" & vbCrLf & Err.Description, vbCritical, "Save Failed"
+End Sub
+
+
+Public Sub ClearFaculty()
+    Dim wsF As Worksheet
+    Set wsF = ThisWorkbook.Worksheets(FORM_SHEET)
+    
+    wsF.Range("H19,H21,H23,H25,K19,K23,K25").ClearContents
+    
+End Sub
+
+Public Sub Clear()
+
+    Dim wsF As Worksheet
+    Dim response As VbMsgBoxResult
+    
+    Set wsF = ThisWorkbook.Worksheets(FORM_SHEET)
+
+    ' Confirmation pop-up
+    response = MsgBox( _
+        "This action will clear all entered data." & vbCrLf & vbCrLf & _
+        "Do you want to continue?", _
+        vbQuestion + vbYesNo + vbDefaultButton2, _
+        "Confirm Clear Data" _
+    )
+
+    ' Exit if user chooses No
+    If response = vbNo Then Exit Sub
+
+    ' Clear the input fields
+    wsF.Range("H14,H17,H19,H21,H23,H25,K17,K19,K23,K25").ClearContents
+
+    ' Optional confirmation message
+    MsgBox "Input data has been cleared.", vbInformation, "Action Completed"
+
+End Sub
+
